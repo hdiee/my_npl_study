@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CREDENTIALS = Object.freeze({
+  const DEMO_CREDENTIALS = Object.freeze({
     account: 'root',
     password: '123456',
   });
@@ -61,6 +61,8 @@
     moreMenu: $('#moreMenu'),
     exportChatButton: $('#exportChatButton'),
     clearChatButton: $('#clearChatButton'),
+    contextMenu: $('#contextMenu'),
+    contextClearChatButton: $('#contextClearChatButton'),
     messagePane: $('#messagePane'),
     messageList: $('#messageList'),
     emojiButton: $('#emojiButton'),
@@ -82,6 +84,8 @@
     confirmText: $('#confirmText'),
     cancelConfirmButton: $('#cancelConfirmButton'),
     acceptConfirmButton: $('#acceptConfirmButton'),
+    profileDisplayName: $('#profileDisplayName'),
+    sidebarUsername: $('#sidebarUsername'),
     toast: $('#toast'),
   };
 
@@ -136,6 +140,7 @@
 
   const SELF = {
     name: 'root',
+    initial: 'R',
     avatar: { type: 'self' },
   };
 
@@ -168,26 +173,31 @@
       id: 'zhenhuan',
       name: '甄嬛',
       avatar: { type: 'image', src: 'assets/zhenhuan-avatar.jpg' },
-      preview: '你好',
-      time: '刚刚',
+      preview: '暂无消息',
+      time: '',
       unread: 0,
       muted: false,
       kind: 'solo',
-      privacy: '好友',
+      privacy: 'AI 角色',
       subtitle: '在线',
-      messages: [
-        { kind: 'text', from: 'zhenhuan', text: '你好' },
-      ],
+      messages: [],
     },
   ];
 
   let activeId = 'zhenhuan';
   let activeView = 'chat';
+  let currentUser = null;
   let isLoggingIn = false;
   let toastTimer = null;
   let pendingConfirm = null;
   let modalReturnFocus = null;
   let lightboxReturnFocus = null;
+  let isAiResponding = false;
+  let aiAbortController = null;
+  let aiTypingRow = null;
+  let aiStreamRow = null;
+  let aiStreamBubble = null;
+  let aiStreamText = '';
 
   /* =========================================================
      工具函数
@@ -232,7 +242,7 @@
 
     switch (avatar.type) {
       case 'self':
-        return '<span class="avatar avatar--self" aria-hidden="true"><span>R</span><i></i></span>';
+        return `<span class="avatar avatar--self" aria-hidden="true"><span>${escapeHtml(SELF.initial || 'R')}</span><i></i></span>`;
       case 'file':
         return `<span class="avatar avatar--file" aria-hidden="true">${FILE_AVATAR}</span>`;
       case 'cat':
@@ -332,7 +342,112 @@
     dom.togglePassword.title = '显示密码';
   }
 
-  function enterChat() {
+  function formatHistoryTime(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+
+    const now = new Date();
+    const sameDay = date.getFullYear() === now.getFullYear()
+      && date.getMonth() === now.getMonth()
+      && date.getDate() === now.getDate();
+    if (sameDay) return formatClock(date);
+
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const isYesterday = date.getFullYear() === yesterday.getFullYear()
+      && date.getMonth() === yesterday.getMonth()
+      && date.getDate() === yesterday.getDate();
+    if (isYesterday) return '昨天';
+
+    return `${date.getMonth() + 1}/${date.getDate()}`;
+  }
+
+  function localMessageFromHistory(message) {
+    return {
+      kind: 'text',
+      from: message.role === 'user' ? 'me' : 'zhenhuan',
+      text: message.content,
+    };
+  }
+
+  function applyCurrentUser(user) {
+    if (!user) return;
+    currentUser = user;
+
+    const displayName = (user.displayName || user.username || '用户').trim() || '用户';
+    SELF.name = displayName;
+    SELF.initial = (displayName.charAt(0) || 'U').toUpperCase();
+
+    document.querySelectorAll('.avatar--self > span').forEach((element) => {
+      element.textContent = SELF.initial;
+    });
+    if (dom.profileDisplayName) dom.profileDisplayName.textContent = displayName;
+    if (dom.sidebarUsername) dom.sidebarUsername.textContent = user.username || displayName;
+  }
+
+  function applyHistoryPayload(payload) {
+    const conversation = getActiveConversation();
+    if (!conversation) return;
+
+    const sourceMessages = Array.isArray(payload?.messages) ? payload.messages : [];
+    conversation.messages = sourceMessages.map(localMessageFromHistory);
+    const last = sourceMessages[sourceMessages.length - 1];
+    const lastLocal = conversation.messages[conversation.messages.length - 1];
+
+    conversation.preview = lastLocal ? messagePreview(lastLocal) : '暂无消息';
+    conversation.time = last ? formatHistoryTime(last.createdAt) : '';
+    conversation.unread = 0;
+
+    renderConversationList();
+    renderChat({ scroll: true });
+  }
+
+  function handleSessionExpired() {
+    abortAiResponse();
+    currentUser = null;
+    dom.chatView.hidden = true;
+    dom.chatView.classList.remove('is-chat-open');
+    dom.loginView.hidden = false;
+    dom.loginForm.reset();
+    resetPasswordVisibility();
+    clearLoginError();
+    document.title = '微信 · 密码登录';
+    showToast('登录状态已失效，请重新登录。');
+  }
+
+  async function loadChatHistory() {
+    try {
+      const response = await fetch('/api/chat/history', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+
+      if (response.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || '聊天记录加载失败。');
+      }
+
+      applyHistoryPayload(payload);
+    } catch (error) {
+      const conversation = getActiveConversation();
+      if (conversation) {
+        conversation.messages = [];
+        conversation.preview = '暂无消息';
+        conversation.time = '';
+        renderConversationList();
+        renderChat({ scroll: false });
+      }
+      showToast(error.message || '无法加载聊天记录，请确认服务已启动。');
+    }
+  }
+
+  async function enterChat() {
     hideToast();
     setLoginLoading(false);
     dom.loginView.hidden = true;
@@ -343,18 +458,31 @@
     dom.messageInput.value = '';
     resizeComposer();
     updateSendButton();
+
+    const conversation = getActiveConversation();
+    if (conversation) {
+      conversation.messages = [];
+      conversation.preview = '正在加载…';
+      conversation.time = '';
+    }
     renderConversationList();
-    renderChat({ scroll: true });
+    dom.messageList.innerHTML = `
+      <div class="empty-chat">
+        <strong>正在加载聊天记录…</strong>
+      </div>`;
     document.title = `${getActiveConversation().name} · 微信`;
 
-    if (!isMobileLayout()) {
+    await loadChatHistory();
+    document.title = `${getActiveConversation().name} · 微信`;
+
+    if (!dom.chatView.hidden && !isMobileLayout()) {
       window.setTimeout(() => {
         dom.messageInput.focus({ preventScroll: true });
-      }, 270);
+      }, 40);
     }
   }
 
-  function handleLoginSubmit(event) {
+  async function handleLoginSubmit(event) {
     event.preventDefault();
     if (isLoggingIn) return;
 
@@ -372,26 +500,74 @@
       return;
     }
 
-    if (account !== CREDENTIALS.account || password !== CREDENTIALS.password) {
-      setLoginError('账号或密码不正确，请重新输入。', [dom.accountField, dom.passwordField]);
+    if (!isBackendAvailable()) {
+      setLoginError('请先运行 node server.js，再访问 http://localhost:3000。');
       shakeLoginCard();
-      dom.passwordInput.focus();
-      dom.passwordInput.select();
       return;
     }
 
     setLoginLoading(true);
-    window.setTimeout(() => {
+
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: account, password }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setLoginLoading(false);
+        setLoginError(payload.error || '登录失败，请稍后再试。', [dom.accountField, dom.passwordField]);
+        shakeLoginCard();
+        dom.passwordInput.focus();
+        dom.passwordInput.select();
+        return;
+      }
+
+      if (!payload.user) {
+        throw new Error('服务器返回的账号信息不完整。');
+      }
+
+      applyCurrentUser(payload.user);
       dom.loginView.classList.add('is-leaving');
-      window.setTimeout(enterChat, 250);
-    }, 520);
+      window.setTimeout(() => {
+        void enterChat();
+      }, 250);
+    } catch (error) {
+      setLoginLoading(false);
+      setLoginError('无法连接服务器，请确认 MySQL 和 node server.js 已启动。');
+      shakeLoginCard();
+      console.error('[login]', error.message);
+    }
   }
 
-  function logout() {
+  async function logout() {
+    abortAiResponse();
     closeAllMenus();
     closeEmojiPanel();
     closeConfirm();
     closeLightbox();
+
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+    } catch {
+      // 即使网络失败，也回到登录页并清除本地状态。
+    }
+
+    currentUser = null;
+    SELF.name = 'root';
+    SELF.initial = 'R';
+    document.querySelectorAll('.avatar--self > span').forEach((element) => {
+      element.textContent = 'R';
+    });
+    if (dom.profileDisplayName) dom.profileDisplayName.textContent = 'root';
+    if (dom.sidebarUsername) dom.sidebarUsername.textContent = 'root';
+
     setLoginLoading(false);
     resetPasswordVisibility();
     dom.loginForm.reset();
@@ -404,6 +580,15 @@
     dom.loginView.hidden = false;
     dom.loginView.classList.remove('is-leaving');
     activeId = 'zhenhuan';
+
+    const conversation = getActiveConversation();
+    if (conversation) {
+      conversation.messages = [];
+      conversation.preview = '暂无消息';
+      conversation.time = '';
+      conversation.unread = 0;
+    }
+
     dom.searchInput.value = '';
     dom.clearSearchButton.hidden = true;
     dom.contactsSearchInput.value = '';
@@ -738,6 +923,274 @@
   }
 
   /* =========================================================
+     AI 对话
+     ========================================================= */
+  function isBackendAvailable() {
+    return location.protocol === 'http:' || location.protocol === 'https:';
+  }
+
+  function setAiBusy(busy) {
+    isAiResponding = busy;
+    const conversation = getActiveConversation();
+    dom.chatSubtitle.textContent = busy ? '正在输入…' : (conversation?.subtitle || '');
+    dom.chatSubtitle.hidden = !dom.chatSubtitle.textContent;
+    dom.messagePane.setAttribute('aria-busy', String(busy));
+    updateSendButton();
+  }
+
+  function scrollMessagePaneSoon() {
+    window.requestAnimationFrame(() => {
+      dom.messagePane.scrollTop = dom.messagePane.scrollHeight;
+    });
+  }
+
+  function showAiTyping() {
+    if (aiTypingRow) return;
+
+    const emptyState = dom.messageList.querySelector('.empty-chat');
+    if (emptyState) emptyState.remove();
+
+    const row = document.createElement('div');
+    row.className = 'message is-new';
+    row.innerHTML = `
+      <div class="message-avatar">${avatarMarkup(PEOPLE.zhenhuan.avatar)}</div>
+      <div class="message-main">
+        <div class="bubble typing-bubble" role="status" aria-label="甄嬛正在输入">
+          <span></span><span></span><span></span>
+        </div>
+      </div>`;
+    dom.messageList.appendChild(row);
+    aiTypingRow = row;
+    scrollMessagePaneSoon();
+  }
+
+  function startAiStreamRow() {
+    if (aiStreamRow) return;
+
+    if (aiTypingRow) {
+      aiTypingRow.remove();
+      aiTypingRow = null;
+    }
+
+    const row = document.createElement('div');
+    row.className = 'message is-new';
+    row.innerHTML = `
+      <div class="message-avatar">${avatarMarkup(PEOPLE.zhenhuan.avatar)}</div>
+      <div class="message-main">
+        <div class="bubble"></div>
+      </div>`;
+    dom.messageList.appendChild(row);
+    aiStreamRow = row;
+    aiStreamBubble = row.querySelector('.bubble');
+    scrollMessagePaneSoon();
+  }
+
+  function finalizeAiReply(text) {
+    const cleanText = String(text || '').trim();
+    if (!cleanText) return false;
+
+    const conversation = conversations.find((item) => item.id === 'zhenhuan') || getActiveConversation();
+    if (!conversation) return false;
+
+    conversation.messages.push({ kind: 'text', from: 'zhenhuan', text: cleanText });
+    conversation.preview = messagePreview({ kind: 'text', text: cleanText });
+    conversation.time = formatClock();
+    conversation.unread = 0;
+    renderConversationList();
+
+    if (!aiStreamRow) {
+      renderChat({ scroll: true, markLastNew: true });
+    }
+
+    aiStreamRow = null;
+    aiStreamBubble = null;
+    aiStreamText = '';
+    return true;
+  }
+
+  function parseSseBlock(block) {
+    let event = 'message';
+    const dataLines = [];
+
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith('event:')) {
+        event = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (dataLines.length === 0) return null;
+
+    try {
+      return { event, data: JSON.parse(dataLines.join('\n')) };
+    } catch {
+      return null;
+    }
+  }
+
+  async function readErrorResponse(response) {
+    try {
+      const payload = await response.json();
+      if (payload && typeof payload.error === 'string' && payload.error) {
+        return payload.error;
+      }
+    } catch {
+      // 忽略非 JSON 错误体。
+    }
+    return 'AI 服务暂时不可用，请稍后再试。';
+  }
+
+  function abortAiResponse() {
+    if (aiAbortController) {
+      aiAbortController.abort();
+      aiAbortController = null;
+    }
+
+    if (aiTypingRow) {
+      aiTypingRow.remove();
+      aiTypingRow = null;
+    }
+
+    if (aiStreamRow) {
+      aiStreamRow.remove();
+      aiStreamRow = null;
+      aiStreamBubble = null;
+    }
+
+    aiStreamText = '';
+    isAiResponding = false;
+    const conversation = getActiveConversation();
+    if (conversation) {
+      dom.chatSubtitle.textContent = conversation.subtitle || '';
+      dom.chatSubtitle.hidden = !dom.chatSubtitle.textContent;
+    }
+    dom.messagePane.setAttribute('aria-busy', 'false');
+    updateSendButton();
+  }
+
+  async function requestAiReply(userText) {
+    if (isAiResponding) {
+      showToast('甄嬛正在回复，请稍候。');
+      return;
+    }
+
+    setAiBusy(true);
+    aiAbortController = new AbortController();
+    aiStreamText = '';
+    showAiTyping();
+
+    let finished = false;
+    let receivedDone = false;
+
+    try {
+      const response = await fetch('/api/chat/stream', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: userText }),
+        signal: aiAbortController.signal,
+      });
+
+      if (response.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(await readErrorResponse(response));
+      }
+
+      if (!response.body) {
+        throw new Error('当前浏览器不支持流式回复。');
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+        let boundary = buffer.indexOf('\n\n');
+        while (boundary !== -1) {
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const parsed = parseSseBlock(block);
+
+          if (parsed?.event === 'delta') {
+            const delta = parsed.data?.text;
+            if (typeof delta === 'string' && delta) {
+              startAiStreamRow();
+              aiStreamText += delta;
+              if (aiStreamBubble) aiStreamBubble.textContent = aiStreamText;
+              scrollMessagePaneSoon();
+            }
+          } else if (parsed?.event === 'error') {
+            throw new Error(parsed.data?.error || '甄嬛暂时无法回应，请稍后再试。');
+          } else if (parsed?.event === 'done') {
+            receivedDone = true;
+            if (!aiStreamText && typeof parsed.data?.text === 'string') {
+              startAiStreamRow();
+              aiStreamText = parsed.data.text;
+              if (aiStreamBubble) aiStreamBubble.textContent = aiStreamText;
+            }
+            break;
+          }
+
+          boundary = buffer.indexOf('\n\n');
+        }
+
+        if (receivedDone) break;
+      }
+
+      buffer += decoder.decode();
+      if (!aiStreamText.trim()) {
+        throw new Error('甄嬛没有返回内容，请稍后再试。');
+      }
+
+      finished = finalizeAiReply(aiStreamText);
+      if (!finished) {
+        throw new Error('消息保存失败，请刷新后重试。');
+      }
+      if (!receivedDone) {
+        showToast('回复可能未完整接收。');
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+
+      if (!finished && aiStreamText.trim()) {
+        finished = finalizeAiReply(aiStreamText);
+        showToast(`${error.message || '连接中断'}，已保留部分回复。`);
+      } else if (!finished) {
+        showToast(error.message || '甄嬛暂时无法回应，请稍后再试。');
+      }
+    } finally {
+      if (aiTypingRow) {
+        aiTypingRow.remove();
+        aiTypingRow = null;
+      }
+
+      if (!finished && aiStreamRow) {
+        aiStreamRow.remove();
+        aiStreamRow = null;
+        aiStreamBubble = null;
+        aiStreamText = '';
+      }
+
+      setAiBusy(false);
+      aiAbortController = null;
+
+      if (!isMobileLayout()) {
+        dom.messageInput.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  /* =========================================================
      搜索
      ========================================================= */
   function clearConversationSearch({ focus = false } = {}) {
@@ -775,14 +1228,41 @@
     setMenuState(dom.moreButton, dom.moreMenu, false);
   }
 
+  function closeContextMenu() {
+    dom.contextMenu.hidden = true;
+  }
+
+  function openContextMenuAt(clientX, clientY) {
+    closeProfileMenu();
+    closeMoreMenu();
+    closeEmojiPanel();
+
+    dom.contextMenu.hidden = false;
+    const rect = dom.contextMenu.getBoundingClientRect();
+    const padding = 8;
+    const left = Math.min(
+      Math.max(padding, clientX),
+      window.innerWidth - rect.width - padding,
+    );
+    const top = Math.min(
+      Math.max(padding, clientY),
+      window.innerHeight - rect.height - padding,
+    );
+
+    dom.contextMenu.style.left = `${left}px`;
+    dom.contextMenu.style.top = `${top}px`;
+  }
+
   function closeAllMenus() {
     closeProfileMenu();
     closeMoreMenu();
+    closeContextMenu();
   }
 
   function toggleProfileMenu() {
     const willOpen = dom.profileMenu.hidden;
     closeMoreMenu();
+    closeContextMenu();
     closeEmojiPanel();
     setMenuState(dom.profileButton, dom.profileMenu, willOpen);
   }
@@ -790,6 +1270,7 @@
   function toggleMoreMenu() {
     const willOpen = dom.moreMenu.hidden;
     closeProfileMenu();
+    closeContextMenu();
     closeEmojiPanel();
     setMenuState(dom.moreButton, dom.moreMenu, willOpen);
   }
@@ -846,13 +1327,24 @@
 
   function updateSendButton() {
     const hasContent = dom.messageInput.value.trim().length > 0;
-    dom.sendButton.disabled = !hasContent;
-    dom.sendButton.classList.toggle('is-active', hasContent);
+    const canSend = hasContent && !isAiResponding;
+    dom.sendButton.disabled = !canSend;
+    dom.sendButton.classList.toggle('is-active', canSend);
   }
 
   function sendTextMessage() {
     const text = dom.messageInput.value.trim();
     if (!text) return;
+
+    if (!isBackendAvailable()) {
+      showToast('请先运行 node server.js，再访问 http://localhost:3000');
+      return;
+    }
+
+    if (isAiResponding) {
+      showToast('甄嬛正在回复，请稍候。');
+      return;
+    }
 
     appendMessage({ kind: 'text', from: 'me', text });
     dom.messageInput.value = '';
@@ -860,6 +1352,7 @@
     updateSendButton();
     closeEmojiPanel();
     dom.messageInput.focus({ preventScroll: true });
+    void requestAiReply(text);
   }
 
   function closeEmojiPanel() {
@@ -996,14 +1489,31 @@
       title: '清空聊天记录？',
       message: `“${conversation.name}”中的消息将被清空，此操作无法撤销。`,
       confirmLabel: '清空',
-      onConfirm: () => {
-        conversation.messages = [];
-        conversation.preview = '暂无消息';
-        conversation.time = '';
-        renderConversationList();
-        renderChat({ scroll: false });
-        showToast('聊天记录已清空');
-        dom.messageInput.focus({ preventScroll: true });
+      onConfirm: async () => {
+        abortAiResponse();
+        try {
+          const response = await fetch('/api/chat/history', {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' },
+          });
+
+          if (response.status === 401) {
+            handleSessionExpired();
+            return;
+          }
+
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(payload.error || '清空失败，请稍后再试。');
+          }
+
+          applyHistoryPayload(payload);
+          showToast('聊天记录已清空');
+          dom.messageInput.focus({ preventScroll: true });
+        } catch (error) {
+          showToast(error.message || '聊天记录清空失败，请稍后再试。');
+        }
       },
     });
   }
@@ -1028,8 +1538,8 @@
   });
 
   dom.fillDemoBtn.addEventListener('click', () => {
-    dom.accountInput.value = CREDENTIALS.account;
-    dom.passwordInput.value = CREDENTIALS.password;
+    dom.accountInput.value = DEMO_CREDENTIALS.account;
+    dom.passwordInput.value = DEMO_CREDENTIALS.password;
     resetPasswordVisibility();
     clearLoginError();
     dom.fillDemoBtn.blur();
@@ -1054,6 +1564,19 @@
   dom.moreButton.addEventListener('click', toggleMoreMenu);
   dom.logoutButton.addEventListener('click', logout);
   dom.menuLogoutButton.addEventListener('click', logout);
+
+  dom.contextClearChatButton.addEventListener('click', () => {
+    closeContextMenu();
+    clearCurrentConversation();
+  });
+
+  dom.chatMain.addEventListener('contextmenu', (event) => {
+    if (event.target.closest('input, textarea')) return;
+    event.preventDefault();
+    openContextMenuAt(event.clientX, event.clientY);
+  });
+
+  dom.messagePane.addEventListener('scroll', closeContextMenu, { passive: true });
 
   dom.contactsSearchInput.addEventListener('input', renderContacts);
 
@@ -1201,9 +1724,19 @@
     if (event.target === dom.confirmOverlay) closeConfirm();
   });
 
+  document.addEventListener('mousedown', (event) => {
+    if (!dom.contextMenu.hidden && !dom.contextMenu.contains(event.target)) {
+      closeContextMenu();
+    }
+  });
+
   document.addEventListener('click', (event) => {
     const toastTarget = event.target.closest('[data-toast]');
     if (toastTarget) showToast(toastTarget.dataset.toast);
+
+    if (!dom.contextMenu.hidden && !dom.contextMenu.contains(event.target)) {
+      closeContextMenu();
+    }
 
     if (
       !dom.profileMenu.hidden
@@ -1251,6 +1784,12 @@
       return;
     }
 
+    if (!dom.contextMenu.hidden) {
+      event.preventDefault();
+      closeContextMenu();
+      return;
+    }
+
     if (!dom.moreMenu.hidden || !dom.profileMenu.hidden) {
       event.preventDefault();
       closeAllMenus();
@@ -1281,6 +1820,8 @@
   });
 
   window.addEventListener('resize', () => {
+    closeContextMenu();
+
     if (!isMobileLayout() && !dom.chatView.hidden) {
       // 回到桌面布局时，确保两个面板都可见。
       dom.chatView.classList.remove('is-chat-open');

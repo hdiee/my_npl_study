@@ -1474,6 +1474,32 @@ p {
   background: var(--bubble-out);
 }
 
+.typing-bubble {
+  display: flex;
+  min-width: 55px;
+  min-height: 35px;
+  align-items: center;
+  gap: 4px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.typing-bubble span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #9ca79e;
+  animation: typing-pulse 1.15s ease-in-out infinite;
+}
+
+.typing-bubble span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing-bubble span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
 .message-media {
   position: relative;
   display: block;
@@ -2283,6 +2309,15 @@ p {
   min-width: 174px;
 }
 
+.context-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 85;
+  min-width: 172px;
+  padding: 5px;
+}
+
 .toast {
   position: fixed;
   bottom: 36px;
@@ -2510,6 +2545,19 @@ p {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes typing-pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
   }
 }
 

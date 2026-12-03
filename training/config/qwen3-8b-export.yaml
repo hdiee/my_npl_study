@@ -1,0 +1,15 @@
+### model
+# 关键：这里必须是 bf16 原始权重，绝不能写 quantization_bit
+model_name_or_path: Qwen/Qwen3-8B
+trust_remote_code: true
+template: qwen3_nothink
+
+### method
+finetuning_type: lora
+adapter_name_or_path: /root/zhenhuan/output/qwen3-8b-zhenhuan-qlora
+
+### export
+export_dir: /root/zhenhuan/merged/qwen3-8b-zhenhuan
+export_size: 4
+export_device: cpu
+export_legacy_format: false

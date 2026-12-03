@@ -1,0 +1,186 @@
+{
+  "generated_at": "2026-12-01T17:18:28+08:00",
+  "seed": 42,
+  "ratios": {
+    "train": 0.8,
+    "validation": 0.1,
+    "test": 0.1
+  },
+  "system_prompt": {
+    "source": "server/persona.js",
+    "characters": 717
+  },
+  "inputs": {
+    "huanhuan/huanhuan.json": {
+      "path": "huanhuan/huanhuan.json",
+      "raw_records": 3729,
+      "parse_errors": 0,
+      "invalid_records": 0,
+      "added_unique": 3617,
+      "duplicates": 112,
+      "exact_duplicates": 112,
+      "normalized_duplicates": 0,
+      "input_nonempty": 0
+    },
+    "huanhuan/huanhuan.jsonl": {
+      "path": "huanhuan/huanhuan.jsonl",
+      "raw_records": 3729,
+      "parse_errors": 0,
+      "invalid_records": 0,
+      "added_unique": 0,
+      "duplicates": 3729,
+      "exact_duplicates": 3729,
+      "normalized_duplicates": 0,
+      "input_nonempty": 0
+    }
+  },
+  "counts": {
+    "raw_records": 7458,
+    "valid_records": 7458,
+    "invalid_records": 0,
+    "parse_errors": 0,
+    "duplicates_removed": 3841,
+    "exact_duplicates": 3841,
+    "normalized_duplicates": 0,
+    "unique_records": 3617,
+    "unique_prompt_groups": 3491,
+    "input_nonempty": 0
+  },
+  "splits": {
+    "train": {
+      "records": 2894,
+      "prompt_groups": 2820,
+      "ratio": 0.8001
+    },
+    "validation": {
+      "records": 362,
+      "prompt_groups": 350,
+      "ratio": 0.1001
+    },
+    "test": {
+      "records": 361,
+      "prompt_groups": 321,
+      "ratio": 0.0998
+    }
+  },
+  "lengths": {
+    "user_chars": {
+      "min": 2,
+      "median": 23,
+      "mean": 30.11,
+      "p95": 77,
+      "max": 283
+    },
+    "assistant_chars": {
+      "min": 2,
+      "median": 21,
+      "mean": 27.47,
+      "p95": 76,
+      "max": 208
+    }
+  },
+  "duplicates": {
+    "top_repeated_instructions": [
+      {
+        "instruction": "你是谁?",
+        "count": 102
+      },
+      {
+        "instruction": "你好",
+        "count": 100
+      },
+      {
+        "instruction": "是。",
+        "count": 60
+      },
+      {
+        "instruction": "起来吧。",
+        "count": 26
+      },
+      {
+        "instruction": "皇上驾到!",
+        "count": 24
+      },
+      {
+        "instruction": "快起来吧。",
+        "count": 16
+      },
+      {
+        "instruction": "娘娘。",
+        "count": 14
+      },
+      {
+        "instruction": "是啊。",
+        "count": 14
+      },
+      {
+        "instruction": "姐姐。",
+        "count": 14
+      },
+      {
+        "instruction": "好。",
+        "count": 10
+      }
+    ],
+    "conflicting_prompt_groups": [
+      {
+        "prompt": "是。",
+        "answers": 30
+      },
+      {
+        "prompt": "起来吧。",
+        "answers": 9
+      },
+      {
+        "prompt": "娘娘。",
+        "answers": 7
+      },
+      {
+        "prompt": "是啊。",
+        "answers": 7
+      },
+      {
+        "prompt": "姐姐。",
+        "answers": 7
+      },
+      {
+        "prompt": "皇上驾到!",
+        "answers": 6
+      },
+      {
+        "prompt": "快起来吧。",
+        "answers": 5
+      },
+      {
+        "prompt": "好。",
+        "answers": 5
+      },
+      {
+        "prompt": "谢娘娘。",
+        "answers": 4
+      },
+      {
+        "prompt": "给娘娘请安。",
+        "answers": 4
+      }
+    ],
+    "prompt_groups_with_multiple_answers": 50
+  },
+  "validation": {
+    "duplicate_records_across_splits": 0,
+    "prompt_leakage_groups": 0,
+    "all_splits_nonempty": true
+  },
+  "files": {
+    "all": "training\\data\\all.jsonl",
+    "train": "training\\data\\train.jsonl",
+    "validation": "training\\data\\validation.jsonl",
+    "test": "training\\data\\test.jsonl",
+    "sha256": {
+      "all.jsonl": "b5ef0210eb0347efc9a962f68be4877aa6aa57416df5e31994c1c3591158a74f",
+      "train.jsonl": "2b370e8058e1185e62d72855e3c260719f030916a3cca0161c54e4ad36d84859",
+      "validation.jsonl": "77b2ec60ce066aeac1109214155fbf40ca136562e0170e11dd561852c143eaf8",
+      "test.jsonl": "9eaee6873be22069fe4fe71bf73d045371f996c216bd763d95118e3835ce7bf4"
+    }
+  }
+}
