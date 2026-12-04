@@ -37,15 +37,6 @@ async function ensureConversation(userId) {
 
   const conversationId = rows[0].id;
 
-  await db.execute(
-    `INSERT INTO messages (conversation_id, role, content)
-     SELECT ?, 'assistant', ?
-     WHERE NOT EXISTS (
-       SELECT 1 FROM messages WHERE conversation_id = ?
-     )`,
-    [conversationId, config.chat.initialGreeting, conversationId],
-  );
-
   return conversationId;
 }
 
@@ -119,11 +110,6 @@ async function clearHistory(userId) {
     await connection.execute(
       'DELETE FROM messages WHERE conversation_id = ?',
       [conversationId],
-    );
-    await connection.execute(
-      `INSERT INTO messages (conversation_id, role, content)
-       VALUES (?, 'assistant', ?)`,
-      [conversationId, config.chat.initialGreeting],
     );
     await connection.execute(
       'UPDATE conversations SET updated_at = NOW(3) WHERE id = ?',

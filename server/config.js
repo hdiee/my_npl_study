@@ -56,7 +56,6 @@ module.exports = {
     maxInputChars: 1200,
     maxHistoryMessages: 20,
     maxHistoryLoad: 500,
-    initialGreeting: '你好',
     rateLimitPerMinute: 20,
     requestBodyLimitBytes: 32 * 1024,
   },

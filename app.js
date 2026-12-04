@@ -862,14 +862,7 @@
   }
 
   function emptyChatMarkup() {
-    return `
-      <div class="empty-chat">
-        <span class="empty-chat-icon" aria-hidden="true">
-          <svg class="icon"><use href="#i-chat"></use></svg>
-        </span>
-        <strong>还没有聊天记录</strong>
-        <p>发送一条消息，开始这段对话吧</p>
-      </div>`;
+    return ``;
   }
 
   function renderChat({ scroll = false, markLastNew = false } = {}) {

@@ -8,6 +8,7 @@
     "start": "node server.js",
     "db:setup": "node server/db-setup.js",
     "user:create": "node server/create-user.js",
+    "chat:clear": "node server/clear-chat.js",
     "dataset:prepare": "python training/scripts/prepare_dataset.py"
   },
   "engines": {
